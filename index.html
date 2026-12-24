@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>연구학교 찬반 투표</title><link rel="stylesheet" href="app.css"></head>
+<body><main>
+<h1>질문중심수업-서・논술형평가 내실화 연구학교 찬반 투표</h1>
+<div id="msg" role="status"><p>불러오는 중입니다.</p></div>
+<button id="again" hidden>다시 확인</button>
+<form id="f" hidden>
+<p class="mute">무기명 투표입니다. 이름을 묻지 않으며, 찬성과 반대의 합계만 저장합니다. 투표 코드 하나로 한 번만 투표할 수 있고, 제출한 뒤에는 바꿀 수 없습니다.</p>
+<div id="codebox"><label for="code">투표지에 적힌 코드 6자리</label><input id="code" maxlength="9" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+<fieldset><legend>연구학교 운영에 대한 의견을 골라 주세요.</legend>
+<label class="c"><input type="radio" name="c" value="yes">찬성</label>
+<label class="c"><input type="radio" name="c" value="no">반대</label></fieldset>
+<button id="send" class="main" disabled>투표 제출</button><p id="err" class="err" role="alert"></p>
+</form>
+<section id="result" hidden></section></main>
+<script src="api.js"></script><script src="result.js"></script><script>
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.hash.slice(1)), key = q.get('k') || '';
+$('code').value = q.get('c') || ''; $('codebox').hidden = !!q.get('c');
+let state = '', timer;
+function show(title, text, retry) {
+  $('f').hidden = $('result').hidden = true; $('again').hidden = !retry; $('msg').replaceChildren();
+  for (const [t, c] of [[title, ''], [text, 'mute']]) { const p = document.createElement('p'); p.textContent = t; p.className = c; if (!c) p.style.cssText = 'font-size:1.25rem;font-weight:700'; $('msg').append(p); }
+}
+const joined = s => `현재 ${s.eligible}명 중 ${s.total}명이 투표했습니다. 마감되면 이 화면에 결과가 나타납니다.`;
+async function load() {
+  if (!key) return show('QR코드로 접속해 주세요.', '나눠 드린 투표지의 QR코드를 휴대전화 카메라로 찍으면 투표 화면이 열립니다.');
+  try {
+    const s = await rpc('rsv_status', { p_key: key });
+    if (!s.ok) return show('사용할 수 없는 주소입니다.', '투표지의 QR코드를 다시 찍어 주세요.');
+    if (s.closed) { clearInterval(timer); show('투표가 마감되었습니다.', '최종 결과입니다.'); drawResult($('result'), s); $('result').hidden = false; return; }
+    if (state === 'done') return show('투표를 마쳤습니다.', joined(s));
+    if (state === 'used') return show('이미 사용한 투표 코드입니다.', '코드 하나로 한 번만 투표할 수 있습니다. ' + joined(s));
+    if (!s.open) { state = ''; return show('아직 투표가 시작되지 않았습니다.', '진행자가 시작하면 투표 화면으로 바뀝니다.', true); }
+    if (state !== 'form') { state = 'form'; $('msg').replaceChildren(); $('again').hidden = true; $('f').hidden = false; }
+  } catch { if (!state) show('연결하지 못했습니다.', '인터넷 연결을 확인한 뒤 다시 눌러 주세요.', true); }
+}
+$('again').onclick = load;
+$('f').oninput = () => $('send').disabled = !$('code').value.trim() || !new FormData($('f')).get('c');
+$('f').onsubmit = async e => {
+  e.preventDefault(); const choice = new FormData($('f')).get('c'); if (!choice) return;
+  $('send').disabled = true; $('err').textContent = '';
+  try {
+    const r = await rpc('rsv_cast', { p_key: key, p_code: $('code').value, p_choice: choice });
+    if (r.ok || r.error === 'already') { state = r.ok ? 'done' : 'used'; $('f').reset(); show(r.ok ? '투표를 마쳤습니다.' : '이미 사용한 투표 코드입니다.', ''); }
+    else if (r.error === 'bad_code') { $('codebox').hidden = false; $('err').textContent = '코드가 맞지 않습니다. 투표지의 코드를 다시 확인해 주세요.'; return; }
+    else state = '';
+    load();
+  } catch { $('err').textContent = '전송하지 못했습니다. 다시 눌러 주세요. 두 번 눌러도 한 표만 집계됩니다.'; $('send').disabled = false; }
+};
+timer = setInterval(load, 5000);
+load();
+</script></body></html>

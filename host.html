@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>찬반 투표 진행</title><link rel="stylesheet" href="app.css"></head>
+<body><main class="host">
+<h1>질문중심수업-서・논술형평가 내실화 연구학교 찬반 투표</h1>
+<form id="login" style="max-width:360px;margin:30px auto"><label for="pw">진행자 비밀번호</label>
+<input id="pw" type="password" autocomplete="off" required><button class="main">들어가기</button></form>
+<section id="live" class="live" hidden><div id="qr"></div><div>
+<p id="state" style="font-size:1.4rem;font-weight:700"></p>
+<div class="noprint"><p class="mute" style="margin:0">참여 인원</p><p class="big"><span id="total">0</span><span style="font-size:.45em"> / <span id="elig"></span>명</span></p>
+<p class="mute">마감하면 이 화면과 선생님들 휴대전화에 결과가 함께 나타납니다.</p>
+<div class="row"><button id="open" class="main">투표 시작</button><button id="close" class="main">투표 마감</button></div></div>
+</div></section>
+<section id="done" hidden></section>
+<p id="err" class="err" role="alert" style="text-align:center"></p>
+<p id="foot" class="noprint" style="text-align:right" hidden><button id="reset">표를 모두 지우고 새로 시작</button></p>
+</main>
+<script src="qrcode.js"></script><script src="api.js"></script><script src="result.js"></script><script>
+const $ = id => document.getElementById(id); let pw = '', timer, busy = false, drawn, armed = {};
+function draw(s) {
+  $('login').hidden = true; $('foot').hidden = false; $('live').hidden = s.closed; $('done').hidden = !s.closed;
+  if (drawn !== s.key) { const q = qrcode(0, 'M'); q.addData(new URL('./', location.href).href + '#k=' + s.key); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true, margin: 8 }); drawn = s.key; }
+  $('state').textContent = s.open ? '투표지의 QR코드를 찍거나, 이 QR코드를 찍고 투표지의 코드를 입력해 주세요.' : '곧 투표를 시작합니다.';
+  $('open').hidden = s.open; $('close').hidden = !s.open; $('total').textContent = s.total;
+  $('elig').textContent = s.eligible;
+  if (s.closed) { drawResult($('done'), s); clearInterval(timer); }
+}
+async function call(action) {
+  if (busy) return; busy = true;
+  try { const s = await rpc('rsv_admin', { p_pw: pw, p_action: action }); if (!s.ok) { $('err').textContent = '비밀번호가 맞지 않습니다.'; return false; } $('err').textContent = ''; draw(s); return true; }
+  catch { $('err').textContent = '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'; }
+  finally { busy = false; }
+}
+function poll() { clearInterval(timer); timer = setInterval(() => call('view'), 3000); }
+$('login').onsubmit = async e => { e.preventDefault(); pw = $('pw').value.trim(); if (await call('view')) poll(); };
+$('open').onclick = () => run('open');
+// 되돌릴 수 없는 버튼은 5초 안에 두 번 눌러야 실행된다
+function twice(id, action, ask) { const b = $(id), text = b.textContent; b.onclick = () => {
+  if (armed[id]) { clearTimeout(armed[id]); armed[id] = 0; b.textContent = text; run(action); }
+  else { b.textContent = ask; armed[id] = setTimeout(() => { armed[id] = 0; b.textContent = text; }, 5000); } }; }
+async function run(a) { while (busy) await new Promise(r => setTimeout(r, 80)); if (await call(a) && a !== 'close') poll(); }
+twice('close', 'close', '마감할까요? 한 번 더 누르세요'); twice('reset', 'reset', '모든 표가 지워집니다. 한 번 더 누르세요');
+</script></body></html>
